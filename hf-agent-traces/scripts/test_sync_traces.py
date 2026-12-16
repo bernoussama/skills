@@ -10,11 +10,13 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import sync_traces
-from sync_traces import RULESET_KEY, Manifest, compare, parse_session_ids, session_files, stable_digest, stage
+from sync_traces import RULESET_KEY, Manifest, compare, digest, parse_session_ids, session_files, stable_digest, stage
 
 
 def write(path: pathlib.Path, text: str) -> pathlib.Path:
@@ -121,6 +123,11 @@ class DigestTest(unittest.TestCase):
             self.assertNotEqual(stable_digest(first, ignored), stable_digest(other, ignored))
             self.assertNotEqual(stable_digest(first), stable_digest(second))
 
+    def test_digest_matches_sha256(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sample = write(pathlib.Path(directory) / "sample.jsonl", '{"ok": true}\n')
+            self.assertEqual(digest(sample), stable_digest(sample))
+
 
 class StagingTest(unittest.TestCase):
     """stage() against a temporary cache; the real folders and HOME are replaced."""
@@ -161,6 +168,25 @@ class StagingTest(unittest.TestCase):
         self.assertEqual(self.stage("test"), [], "nothing changed on disk")
         write(plain, '{"a": 1}\n{"a": 2}\n')
         self.assertEqual([path.name for path in self.stage("test")], ["a.jsonl"])
+
+    def test_missing_zstd_raises_instead_of_silently_skipping(self):
+        root = self.cache / "source"
+        write(root / "b.jsonl.zst", "not-actually-decompressed")
+        sync_traces.COPIED = {"test": root}
+        with mock.patch("sync_traces.shutil.which", return_value=None):
+            with self.assertRaisesRegex(RuntimeError, "zstd is required"):
+                self.stage("test")
+
+    def test_failed_copy_is_counted_as_skipped(self):
+        root = self.cache / "source"
+        write(root / "a.jsonl", '{"a": 1}\n')
+        sync_traces.COPIED = {"test": root}
+        stats: collections.Counter = collections.Counter()
+        with mock.patch("sync_traces.copy_session", side_effect=OSError("disk full")):
+            with contextlib.redirect_stdout(io.StringIO()):
+                fresh = stage("test", self.cache / "staging/test", self.cache / "incoming/test", self.manifest, stats)
+        self.assertEqual(fresh, [])
+        self.assertEqual(stats["skipped"], 1)
 
     def test_converted_sessions_are_staged_again_only_when_their_content_differs(self):
         content = {"one.jsonl": '{"n": 1}\n', "two.jsonl": '{"n": 2}\n'}
@@ -308,6 +334,34 @@ class BucketSideTest(unittest.TestCase):
             self.addCleanup(setattr, sync_traces, "run", real_run)
             self.assertEqual([entry["path"] for entry in sync_traces.upload_plan("me/traces", "pi", folder)], ["x/a.jsonl", "y/b.jsonl"])
             self.assertEqual(sync_traces.upload_plan("me/traces", "pi", empty), [], "an empty folder needs no plan")
+
+    def test_dry_run_on_missing_bucket_counts_staged_sessions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = pathlib.Path(directory)
+            source = tmp / "src"
+            write(source / "a.jsonl", '{"a": 1}\n')
+            write(source / "b.jsonl", '{"b": 2}\n')
+            out = io.StringIO()
+            with (
+                mock.patch.object(sync_traces, "CACHE", tmp / "cache"),
+                mock.patch.object(sync_traces, "COPIED", {"pi": source}),
+                mock.patch.object(sync_traces, "CONVERTED", ()),
+                mock.patch.object(sync_traces, "ensure_bucket", return_value=False),
+                mock.patch("sync_traces.subprocess.run", return_value=subprocess.CompletedProcess(["hf"], 0)),
+                mock.patch("sync_traces.redact.redact_files", return_value=[]),
+                contextlib.redirect_stdout(out),
+            ):
+                code = sync_traces.sync("me/new-bucket", ["pi"], dry_run=True)
+            self.assertEqual(code, 0)
+            self.assertRegex(out.getvalue(), r"total\s+2\s+2\s+0\s+2")
+
+    def test_converter_scripts_print_usage_without_args(self):
+        scripts_dir = pathlib.Path(__file__).resolve().parent
+        for name in ("export_antigravity.py", "export_opencode.py"):
+            result = subprocess.run([sys.executable, str(scripts_dir / name)], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2, name)
+            self.assertIn("Usage:", result.stderr, name)
+            self.assertNotIn("IndexError", result.stderr, name)
 
 
 if __name__ == "__main__":

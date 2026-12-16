@@ -1,11 +1,11 @@
 ---
 name: hf-agent-traces
 description: >-
-  Upload or update the coding-agent traces on this machine (Claude Code, Codex,
-  OpenCode, Pi, Droid, Antigravity, Hermes) in a private Hugging Face bucket,
-  redacted, for the Hub's trace viewer. Use when the user asks to upload, sync,
-  update or back up their agent traces, sessions or transcripts to Hugging
-  Face, or mentions the agent-traces bucket.
+  Upload the coding-agent traces on this machine (Claude Code, Codex, OpenCode,
+  Pi, Droid, Antigravity, Hermes) to a private Hugging Face bucket, or update
+  the ones already there, redacted, for the Hub's trace viewer. Use when the
+  user asks to upload, sync, update or back up their agent traces, sessions or
+  transcripts to Hugging Face, or mentions the agent-traces bucket.
 ---
 
 # Hugging Face agent traces
@@ -16,7 +16,7 @@ the bucket and verifies the upload. Sessions that have not changed are skipped.
 
 ## Run
 
-Set the bucket once in your shell, or pass `--bucket NAMESPACE/NAME` on every run:
+Add the bucket to your shell config (e.g. `~/.bashrc` or `~/.zshrc`), or pass `--bucket NAMESPACE/NAME` on every run:
 
 ```bash
 export HF_AGENT_TRACES_BUCKET="<hf-username>/agent-traces"

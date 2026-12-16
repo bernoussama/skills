@@ -205,6 +205,10 @@ def disambiguate_call_ids(messages: list[dict]) -> None:
 
 
 def main() -> None:
+    if len(sys.argv) != 3 or sys.argv[1] in ("-h", "--help"):
+        is_help = len(sys.argv) > 1 and sys.argv[1] in ("-h", "--help")
+        print(__doc__.strip(), file=sys.stdout if is_help else sys.stderr)
+        sys.exit(0 if is_help else 2)
     db = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
     out_dir = pathlib.Path(sys.argv[2])
     tables = {row[0] for row in db.execute("select name from sqlite_master where type='table'")}

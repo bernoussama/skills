@@ -144,6 +144,10 @@ def export_store(out_dir: pathlib.Path, name: str, root: pathlib.Path, titles: d
 
 
 def main() -> None:
+    if len(sys.argv) < 3 or sys.argv[1] in ("-h", "--help"):
+        is_help = len(sys.argv) > 1 and sys.argv[1] in ("-h", "--help")
+        print(__doc__.strip(), file=sys.stdout if is_help else sys.stderr)
+        sys.exit(0 if is_help else 2)
     out_dir = pathlib.Path(sys.argv[1])
     for spec in sys.argv[2:]:
         name, _, rest = spec.partition("=")

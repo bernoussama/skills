@@ -66,8 +66,11 @@ def run(args: list, quiet: bool = False) -> str:
 
 
 def digest(path: pathlib.Path) -> str:
+    hasher = hashlib.sha256()
     with path.open("rb") as handle:
-        return hashlib.file_digest(handle, "sha256").hexdigest()
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
 
 
 def stable_digest(path: pathlib.Path, ignore: tuple[str, ...] = ()) -> str:
@@ -101,6 +104,8 @@ def copy_session(source: pathlib.Path, target: pathlib.Path) -> None:
     """Copy a session file into the cache, decompressing a `.zst` one."""
     target.parent.mkdir(parents=True, exist_ok=True)
     if source.suffix == ".zst":
+        if shutil.which("zstd") is None:
+            raise RuntimeError("zstd is required to decompress .jsonl.zst sessions; install zstd and rerun")
         with target.open("wb") as output:
             subprocess.run(["zstd", "-dc", "--", str(source)], stdout=output, check=True)
     else:
@@ -192,6 +197,7 @@ def copy_sessions(folder: str, target_root: pathlib.Path, manifest: Manifest, st
         try:
             status = source.stat()
         except OSError as error:
+            stats["skipped"] += 1
             print(f"could not read {key}: {error}")
             continue
         stamp = f"{status.st_size}:{status.st_mtime_ns}"
@@ -201,6 +207,7 @@ def copy_sessions(folder: str, target_root: pathlib.Path, manifest: Manifest, st
             copy_session(source, target)
         except (OSError, subprocess.SubprocessError) as error:
             target.unlink(missing_ok=True)
+            stats["skipped"] += 1
             print(f"could not stage {key}: {error}")
             continue
         manifest.stamps[key] = stamp
@@ -315,15 +322,31 @@ def sync(bucket: str, only: list[str] | None, dry_run: bool) -> int:
 
     uploads: dict[str, list[dict]] = {}
     for folder in folders:
-        uploads[folder] = upload_plan(bucket, folder, staging / folder) if exists else []
-        stats[folder]["upload"] = len(uploads[folder])
+        if exists:
+            uploads[folder] = upload_plan(bucket, folder, staging / folder)
+            stats[folder]["upload"] = len(uploads[folder])
+        else:
+            uploads[folder] = []
+            folder_staging = staging / folder
+            stats[folder]["upload"] = sum(1 for _ in folder_staging.rglob("*.jsonl")) if folder_staging.is_dir() else 0
 
-    print(f"\n{'folder':<14} {'sessions':>8} {'new/changed':>11} {'values redacted':>15} {'to upload':>9}")
     total = collections.Counter()
     for folder in folders:
-        print(f"{folder:<14} {stats[folder]['sessions']:>8} {stats[folder]['fresh']:>11} {stats[folder]['redacted']:>15} {stats[folder]['upload']:>9}")
         total.update(stats[folder])
-    print(f"{'total':<14} {total['sessions']:>8} {total['fresh']:>11} {total['redacted']:>15} {total['upload']:>9}")
+    show_skipped = total["skipped"] > 0
+    header = f"\n{'folder':<14} {'sessions':>8} {'new/changed':>11} {'values redacted':>15} {'to upload':>9}"
+    if show_skipped:
+        header += f" {'skipped':>7}"
+    print(header)
+    for folder in folders:
+        row = f"{folder:<14} {stats[folder]['sessions']:>8} {stats[folder]['fresh']:>11} {stats[folder]['redacted']:>15} {stats[folder]['upload']:>9}"
+        if show_skipped:
+            row += f" {stats[folder]['skipped']:>7}"
+        print(row)
+    footer = f"{'total':<14} {total['sessions']:>8} {total['fresh']:>11} {total['redacted']:>15} {total['upload']:>9}"
+    if show_skipped:
+        footer += f" {total['skipped']:>7}"
+    print(footer)
     if dry_run:
         print("\ndry run: nothing was uploaded")
         return 0

@@ -52,7 +52,7 @@ refuses to upload when a staged folder holds a folder of its own name, which is
 how a wrong path once put a second copy of `opencode` and `antigravity` into the
 bucket. It reports the same shape in the bucket as an error.
 
-## Session Traces Format
+## Session traces format
 
 A converted session is a `.jsonl` whose first line is a header and whose other
 lines are messages:

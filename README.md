@@ -10,8 +10,11 @@ Agent skills I use, shared as-is. No support promised, but issues and PRs are we
 
 ## Install
 
-Each folder is one skill with a `SKILL.md`. Copy or symlink the ones you want
-into the skills directory your agent reads, for example:
+```bash
+npx skills add bernoussama/skills --skill hf-agent-traces
+```
+
+Or clone and symlink the skill folder into the directory your agent reads:
 
 ```bash
 git clone https://github.com/bernoussama/skills ~/skills
